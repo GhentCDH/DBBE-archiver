@@ -83,6 +83,7 @@ def run_person_migration():
         FROM data.person person
         INNER JOIN data.name name
             ON name.idperson = person.identity
+            AND name.is_primary = TRUE
         LEFT JOIN data.entity entity
             ON entity.identity = person.identity
         LEFT JOIN (

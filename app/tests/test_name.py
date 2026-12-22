@@ -22,6 +22,7 @@ def run_test():
     pg_cursor.execute("""
         SELECT idperson, first_name, last_name
         FROM data.name
+        WHERE is_primary = TRUE
     """)
     pg_data = {
         str(idperson): {
