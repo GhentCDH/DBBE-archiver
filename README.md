@@ -37,6 +37,18 @@ If you don't want to upload to Zenodo and / or you have no API key for Zenodo, y
 
 The resulting SQLite files are written to app/data and published to Zenodo if enabled in ``.env``.
 
+With ``PUBLIC_RELEASE=true`` (the default), the file to publish is ``app/data/public/dbbe_archive.sqlite``. It has no ``private_comment`` columns. Only that file is uploaded; an upload of a file that still has them is refused.
+
+---
+
+## Tests without a database
+
+These need no network, Postgres or Elasticsearch:
+
+```
+python -m unittest app.tests.test_has_changes app.tests.test_public_release -v
+```
+
 ---
 
 ## Running from Docker

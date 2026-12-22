@@ -63,6 +63,8 @@ AFFILIATION_ALIASES = [
 ######################
 import sqlite3
 import tempfile
+from pathlib import Path
+from .public_release import refuse_private_data
 
 def get_latest_sqlite_url(deposition_id: str, headers: dict) -> str | None:
     r = requests.get(f"{ZENODO_BASE}api/records/{deposition_id}/versions/latest", headers=headers)
@@ -74,17 +76,78 @@ def get_latest_sqlite_url(deposition_id: str, headers: dict) -> str | None:
     return None
 
 
-def get_table_row_counts(db_path: str) -> dict:
-    conn = sqlite3.connect(db_path)
-    cursor = conn.cursor()
-    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
-    tables = [row[0] for row in cursor.fetchall()]
-    counts = {}
-    for table in tables:
-        cursor.execute(f"SELECT COUNT(*) FROM \"{table}\"")
-        counts[table] = cursor.fetchone()[0]
-    conn.close()
-    return counts
+def comparable_columns(conn, db: str, table: str, tables: set) -> dict:
+    """
+    Column name -> SQL expression to compare, for one table.
+    Values that the export makes up itself are left out, because they differ
+    between two exports of the same data:
+    - identification.id is numbered in order of insertion;
+    - cities of PhDs and varia get the next free location.id, so those are
+      compared by name (see resolve_location in insert_phds.py);
+    - the roles Subject and Content get the current time (see common.py).
+    """
+    columns = {name: f'"{name}"' for (name,) in
+               conn.execute("SELECT name FROM pragma_table_info(?, ?)", (table, db))}
+    if table == "identification":
+        columns.pop("id", None)
+    elif table in ("phd", "bib_varia") and "city" in columns and "location" in tables:
+        columns["city"] = f'coalesce((SELECT l.name FROM {db}.location l WHERE l.id = city), city)'
+    elif table == "location":
+        cities = [f"SELECT city FROM {db}.{t} WHERE city IS NOT NULL" for t in ("phd", "bib_varia") if t in tables]
+        if cities:
+            columns["id"] = f"CASE WHEN id NOT IN ({' UNION '.join(cities)}) THEN id END"
+    elif table == "roles":
+        for name in ("created", "modified"):
+            if name in columns:
+                columns[name] = f"CASE WHEN name NOT IN ('Subject', 'Content') THEN {name} END"
+    return columns
+
+
+def find_changes(old_path: str, new_path: str) -> list:
+    """Describe every difference in content between two exports, one line per table."""
+    conn = sqlite3.connect(":memory:", uri=True)
+    try:
+        for db, path in (("old", old_path), ("new", new_path)):
+            conn.execute(f"ATTACH ? AS {db}", (f"{Path(path).resolve().as_uri()}?mode=ro",))
+        old_tables, new_tables = (
+            {name for (name,) in conn.execute(
+                f"SELECT name FROM {db}.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")}
+            for db in ("old", "new"))
+
+        changes = []
+        for table in sorted(old_tables | new_tables):
+            if table not in old_tables:
+                changes.append(f"+ new table: {table}")
+                continue
+            if table not in new_tables:
+                changes.append(f"- removed table: {table}")
+                continue
+
+            old = comparable_columns(conn, "old", table, old_tables)
+            new = comparable_columns(conn, "new", table, new_tables)
+            if old.keys() != new.keys():
+                added, removed = sorted(new.keys() - old.keys()), sorted(old.keys() - new.keys())
+                changes.append(f"~ {table}: columns added: {added}, removed: {removed}")
+            shared = sorted(old.keys() & new.keys())
+            if not shared:
+                continue
+
+            # Identical rows are counted, so a duplicate is noticed as well.
+            def rows(db, columns):
+                positions = ", ".join(str(i + 1) for i in range(len(shared)))
+                return (f'SELECT {", ".join(columns[c] for c in shared)}, count(*) '
+                        f'FROM {db}."{table}" GROUP BY {positions}')
+
+            def only_in(first, second):
+                return conn.execute(f"SELECT count(*) FROM ({first} EXCEPT {second})").fetchone()[0]
+
+            old_rows, new_rows = rows("old", old), rows("new", new)
+            appeared, disappeared = only_in(new_rows, old_rows), only_in(old_rows, new_rows)
+            if appeared or disappeared:
+                changes.append(f"~ {table}: {appeared} rows new or changed, {disappeared} rows removed or changed")
+        return changes
+    finally:
+        conn.close()
 
 
 def has_changes(new_sqlite_path: str, deposition_id: str, headers: dict) -> bool:
@@ -103,29 +166,16 @@ def has_changes(new_sqlite_path: str, deposition_id: str, headers: dict) -> bool
     tmp.close()
 
     try:
-        old_counts = get_table_row_counts(tmp.name)
-        new_counts = get_table_row_counts(new_sqlite_path)
+        changes = find_changes(tmp.name, new_sqlite_path)
     finally:
         os.unlink(tmp.name)
 
-    if old_counts == new_counts:
+    if not changes:
         print("  No changes detected — skipping deployment.")
         return False
 
-    # Log what changed
-    all_tables = sorted(set(old_counts) | set(new_counts))
-    for table in all_tables:
-        old_n = old_counts.get(table)
-        new_n = new_counts.get(table)
-        if old_n != new_n:
-            if old_n is None:
-                print(f"  + new table: {table} ({new_n} rows)")
-            elif new_n is None:
-                print(f"  - removed table: {table}")
-            else:
-                sign = "+" if new_n > old_n else ""
-                print(f"  ~ {table}: {sign}{new_n - old_n} rows ({old_n} → {new_n})")
-
+    for change in changes:
+        print(f"  {change}")
     return True
 
 #######################
@@ -290,6 +340,8 @@ def upload_sqlite_files_to_zenodo(folder_path, publish, deposition_id):
         print("No SQLite files found — aborting.")
         return
     new_sqlite_path = os.path.join(folder_path, sqlite_files[0])
+    for name in sqlite_files:
+        refuse_private_data(os.path.join(folder_path, name))
 
     # ── Bail out if nothing changed ───────────────────────────────────────────
     if deposition_id is not None and not has_changes(new_sqlite_path, deposition_id, headers):
