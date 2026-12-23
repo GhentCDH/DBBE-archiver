@@ -7,7 +7,8 @@ from app.migrations.migrate_occurrences import migrate_occurrences
 from app.migrations.migrate_manuscripts import migrate_manuscripts
 from app.migrations.migrate_bibliographies import migrate_bibliographies
 from .zenodo_upload import upload_sqlite_files_to_zenodo
-from .common import NORMALIZATION_STATS
+from .common import MAIN_DB_PATH, NORMALIZATION_STATS, get_public_release
+from .public_release import make_public_copy
 import os
 
 def str_to_bool(value: str) -> bool:
@@ -45,15 +46,19 @@ if __name__ == "__main__":
         for original, normalized in NORMALIZATION_STATS["samples"]:
             print(f"'{original}' → '{normalized}'")
 
+    data_folder = os.path.dirname(MAIN_DB_PATH)
+    if get_public_release():
+        public_copy = make_public_copy(MAIN_DB_PATH)
+        data_folder = str(public_copy.parent)
+        print(f"Public file, without private comments: {public_copy}")
+
     enable_zenodo_upload = str_to_bool(
         os.getenv("ENABLE_ZENODO_UPLOAD", "false")
     )
 
     if enable_zenodo_upload:
-        BASE_DIR = os.path.dirname(os.path.abspath(__file__))
         publish_draft=str_to_bool(os.getenv("PUBLISH_DRAFT", "false"))
         deposition_id=os.getenv("DEPOSITION_ID", None)
-        data_folder = os.path.join(BASE_DIR, 'data')
         upload_sqlite_files_to_zenodo(data_folder,publish_draft,deposition_id)
     else:
         print("Zenodo upload not enabled")

@@ -1,4 +1,4 @@
-from app.common import execute_with_normalization, get_db_connection, get_postgres_connection
+from app.common import execute_with_normalization, get_db_connection, get_postgres_connection, get_public_release
 from .biblio_type_enum import BiblioType
 from .biblio_entity_enum import BiblioEntity
 
@@ -12,6 +12,7 @@ POSTGRES_TYPE_TO_ENTITY = {
 def link_bibliographies_to_bibsubjects():
     conn, cursor = get_db_connection()
     pg_conn, pg_cursor = get_postgres_connection()
+    is_public_release = get_public_release()
 
     pg_cursor.execute("""
         SELECT
@@ -83,13 +84,14 @@ def link_bibliographies_to_bibsubjects():
         if cursor.fetchone() is None:
             continue
 
+        private_comment_val = None if is_public_release else private_comment
         join_table = f"{entity_enum.name.lower()}_{bib_type_enum.value}"
         entity_col = f"{entity_enum.name.lower()}_id"
         bib_col = f"{bib_type_enum.value}_id"
 
         execute_with_normalization(cursor,
             f"INSERT OR IGNORE INTO {join_table} ({entity_col}, {bib_col}, page_start, page_end,url, image, private_comment) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                                   (str(entity_id), str(biblio_id), page_start, page_end, url, image, private_comment)
+                                   (str(entity_id), str(biblio_id), page_start, page_end, url, image, private_comment_val)
                                    )
     execute_with_normalization(cursor, "COMMIT")
     conn.close()
