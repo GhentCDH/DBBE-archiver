@@ -1,5 +1,6 @@
 from app.common import (
     execute_with_normalization,
+    execute_many_with_normalization,
     get_db_connection,
     get_postgres_connection,
     get_es_client,
@@ -170,7 +171,8 @@ def insert_books():
         cluster_rows = pg_cursor.fetchall()
 
     # Insert clusters with title
-    cursor.executemany(
+    execute_many_with_normalization(
+        cursor,
         "INSERT OR IGNORE INTO book_cluster (id, title) VALUES (?, ?)",
         [
             (cid, title if title else "")
@@ -179,7 +181,8 @@ def insert_books():
     )
 
     # Insert series with title
-    cursor.executemany(
+    execute_many_with_normalization(
+        cursor,
         "INSERT OR IGNORE INTO book_series (id, title) VALUES (?, ?)",
         [
             (sid, title if title else "")
@@ -188,7 +191,8 @@ def insert_books():
     )
 
     # Insert books
-    cursor.executemany(
+    execute_many_with_normalization(
+        cursor,
         """INSERT OR IGNORE INTO book
            (id, title, title_sort_key,
             created, modified,

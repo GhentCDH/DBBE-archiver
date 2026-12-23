@@ -1,6 +1,8 @@
 import os
 from app.common import (
     execute_with_normalization,
+    execute_many_with_normalization,
+    normalize_value,
     get_db_connection,
     get_postgres_connection,
     get_es_client,
@@ -40,6 +42,7 @@ def resolve_location(cursor, location_map, city):
     if not city:
         return None
 
+    city = normalize_value(city)
     if city in location_map:
         return location_map[city]
 
@@ -108,7 +111,8 @@ def insert_bib_varia():
     # Insert into SQLite
     execute_with_normalization(cursor, "BEGIN")
 
-    cursor.executemany(
+    execute_many_with_normalization(
+        cursor,
         """
         INSERT OR IGNORE INTO bib_varia
         (id, title, title_sort_key, created, modified,

@@ -1,40 +1,42 @@
-from app.common import (execute_with_normalization,
+from app.common import (execute_with_normalization, execute_many_with_normalization,
                         get_db_connection, get_es_client, scroll_all, get_dbbe_indices,
                         get_role_id, ROLE_FIELD_TO_ROLE_NAME, get_public_release,
                         insert_many_to_many, get_postgres_connection
                         )
 
+VERSE_RELATED = 0
+TYPE_RELATED = 1
+
+
 def preload_related_occurrence(pg_cursor):
     pg_cursor.execute("""
-        WITH verse_links AS (
-            SELECT
-                a.idoriginal_poem AS src,
-                b.idoriginal_poem AS dst
-            FROM data.original_poem_verse a
-            JOIN data.original_poem_verse b ON a.idgroup = b.idgroup
-            WHERE a.idoriginal_poem < b.idoriginal_poem
-        ),
-        factoid_links AS (
-            SELECT
-                fa.subject_identity AS src,
-                fb.subject_identity AS dst
-            FROM data.factoid fa
-            JOIN data.factoid_type fta ON fa.idfactoid_type = fta.idfactoid_type
-            JOIN data.factoid fb ON fa.object_identity = fb.object_identity
-            JOIN data.factoid_type ftb ON fb.idfactoid_type = ftb.idfactoid_type
-            WHERE fta.type = 'reconstruction of'
-              AND ftb.type = 'reconstruction of'
-              AND fa.subject_identity <> fb.subject_identity
-        )
-        SELECT src, dst FROM verse_links
-        UNION
-        SELECT src, dst FROM factoid_links
-    """)
+        SELECT DISTINCT a.idoriginal_poem, b.idoriginal_poem, %s
+        FROM data.original_poem_verse a
+        JOIN data.original_poem_verse b ON a.idgroup = b.idgroup
+        WHERE a.idoriginal_poem < b.idoriginal_poem
+        UNION ALL
+        SELECT DISTINCT fa.subject_identity, fb.subject_identity, %s
+        FROM data.factoid fa
+        JOIN data.factoid_type fta ON fa.idfactoid_type = fta.idfactoid_type
+        JOIN data.factoid fb ON fa.object_identity = fb.object_identity
+        JOIN data.factoid_type ftb ON fb.idfactoid_type = ftb.idfactoid_type
+        WHERE fta.type = 'reconstruction of'
+          AND ftb.type = 'reconstruction of'
+          AND fa.subject_identity < fb.subject_identity
+    """, (VERSE_RELATED, TYPE_RELATED))
 
     rel = {}
-    for src, dst in pg_cursor.fetchall():
-        rel.setdefault(str(src), []).append(str(dst))
+    for src, dst, definition_id in pg_cursor.fetchall():
+        rel.setdefault(str(src), []).append((str(dst), definition_id))
     return rel
+
+
+def delete_relations_to_missing_occurrences(cursor):
+    execute_with_normalization(cursor, """
+        DELETE FROM occurrence_related_occurrence
+        WHERE occurrence_id NOT IN (SELECT id FROM occurrence)
+           OR related_occurrence_id NOT IN (SELECT id FROM occurrence)
+    """)
 
 
 def get_subject_keyword(pg_cursor, subject_id):
@@ -92,6 +94,9 @@ def run_occurrence_migration():
         WHERE is_subject = true
     """)
     keyword_cache = {str(row[0]): row[1] for row in pg_cursor.fetchall()}
+
+    execute_with_normalization(cursor, "SELECT id FROM person")
+    exported_persons = {str(row[0]) for row in cursor.fetchall()}
 
     for hit in hits:
         source = hit['_source']
@@ -188,7 +193,8 @@ def run_occurrence_migration():
             occ_keyword_rows.append((occ_id, subject_id))
 
         if occ_keyword_rows:
-            cursor.executemany(
+            execute_many_with_normalization(
+                cursor,
                 "INSERT OR IGNORE INTO occurrence_keyword (occurrence_id, keyword_id) VALUES (?, ?)",
                 occ_keyword_rows
             )
@@ -279,7 +285,7 @@ def run_occurrence_migration():
 
             for p in person:
                 person_id = str(p.get('id', ''))
-                if person_id:
+                if person_id in exported_persons:
                     execute_with_normalization(cursor,
                         "INSERT OR IGNORE INTO occurrence_person_role (occurrence_id, person_id, role_id) VALUES (?, ?, ?)",
                                                (occ_id, person_id, role_id)
@@ -288,8 +294,8 @@ def run_occurrence_migration():
 
         related_ids = related_occurrence_map.get(occ_id, [])
         if related_ids:
-            related_rows = [(occ_id, rid, '0') for rid in related_ids]
-            cursor.executemany("""
+            related_rows = [(occ_id, rid, definition_id) for rid, definition_id in related_ids]
+            execute_many_with_normalization(cursor, """
                 INSERT OR IGNORE INTO occurrence_related_occurrence
                 (occurrence_id, related_occurrence_id, relation_definition_id)
                 VALUES (?, ?, ?)
@@ -301,6 +307,7 @@ def run_occurrence_migration():
             execute_with_normalization(cursor, "BEGIN")
             print(f"Processed {batch_count} occurrences...")
 
+    delete_relations_to_missing_occurrences(cursor)
     execute_with_normalization(cursor, "COMMIT")
 
     execute_with_normalization(cursor, "PRAGMA foreign_keys = ON")

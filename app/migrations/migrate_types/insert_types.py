@@ -11,6 +11,14 @@ def get_critical_apparatus(pg_cursor, type_id: str):
     row = pg_cursor.fetchone()
     return row[0] if row else None
 
+DIRECTIONAL_RELATIONS = {"Is part of", "Consists of"}
+
+
+def order_related_types(type_id, related_type_id, relation):
+    pair = (int(type_id), int(related_type_id))
+    return pair if relation in DIRECTIONAL_RELATIONS else tuple(sorted(pair))
+
+
 def fetch_type_relations(pg_conn):
     pg_cursor = pg_conn.cursor()
     pg_cursor.execute("""
@@ -364,10 +372,8 @@ def run_type_migration():
         """, (str(rel_def_id), rel_code))
 
 
-    for type_id, related_type_id, rel_def_id, _ in relations:
-        a = int(type_id)
-        b = int(related_type_id)
-        type_id_norm, related_type_id_norm = sorted((a, b))
+    for type_id, related_type_id, rel_def_id, relation in relations:
+        type_id_norm, related_type_id_norm = order_related_types(type_id, related_type_id, relation)
 
         execute_with_normalization(cursor, """
             INSERT OR IGNORE INTO type_related_type

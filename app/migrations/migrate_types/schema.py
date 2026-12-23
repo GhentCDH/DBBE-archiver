@@ -105,7 +105,7 @@ def create_schema():
         FOREIGN KEY (related_type_id) REFERENCES type(id),
         FOREIGN KEY (related_type_id) REFERENCES type(id),
         FOREIGN KEY (relation_definition_id) REFERENCES type_relation_definition(id),
-        CHECK (type_id < related_type_id)
+        CHECK (type_id <> related_type_id)
     )
     """)
 

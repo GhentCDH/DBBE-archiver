@@ -64,6 +64,11 @@ def execute_with_normalization(cursor, query, params=None):
     return cursor
 
 
+def execute_many_with_normalization(cursor, query, rows):
+    cursor.executemany(query, [normalize_value(row) for row in rows])
+    return cursor
+
+
 def get_db_connection(db_path=MAIN_DB_PATH):
     conn = sqlite3.connect(db_path, timeout=60, isolation_level=None)
     cursor = conn.cursor()

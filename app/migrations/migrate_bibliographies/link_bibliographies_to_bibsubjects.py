@@ -16,6 +16,7 @@ def link_bibliographies_to_bibsubjects():
 
     pg_cursor.execute("""
         SELECT
+            r.idreference,
             r.idsource AS biblio_id,
             r.idtarget AS entity_id,
             COALESCE(
@@ -41,6 +42,7 @@ def link_bibliographies_to_bibsubjects():
             ON r.idtarget = p.entity_id
         LEFT JOIN (SELECT identity AS entity_id, 'translation' AS type FROM data.translation) tr
             ON r.idtarget = tr.entity_id
+        ORDER BY r.idreference
     """)
     rows = pg_cursor.fetchall()
 
@@ -63,7 +65,7 @@ def link_bibliographies_to_bibsubjects():
     BIB_TYPE_ENUM_MAP = {bt.value: bt for bt in BiblioType}
 
     execute_with_normalization(cursor, "BEGIN")
-    for biblio_id, entity_id, entity_type_str, page_start, page_end, url, image, private_comment in rows:
+    for reference_id, biblio_id, entity_id, entity_type_str, page_start, page_end, url, image, private_comment in rows:
         if not entity_type_str:
             continue
         entity_enum = POSTGRES_TYPE_TO_ENTITY.get(entity_type_str)
@@ -90,8 +92,8 @@ def link_bibliographies_to_bibsubjects():
         bib_col = f"{bib_type_enum.value}_id"
 
         execute_with_normalization(cursor,
-            f"INSERT OR IGNORE INTO {join_table} ({entity_col}, {bib_col}, page_start, page_end,url, image, private_comment) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                                   (str(entity_id), str(biblio_id), page_start, page_end, url, image, private_comment_val)
+            f"INSERT OR IGNORE INTO {join_table} (id, {entity_col}, {bib_col}, page_start, page_end, url, image, private_comment) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                   (reference_id, str(entity_id), str(biblio_id), page_start, page_end, url, image, private_comment_val)
                                    )
     execute_with_normalization(cursor, "COMMIT")
     conn.close()
