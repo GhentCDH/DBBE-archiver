@@ -4,7 +4,6 @@ from .schema import create_schema
 from .link_chapters_to_books import migrate_book_chapters
 from .link_managements_to_bibliographies import migrate_managements
 from .link_articles_to_journals import migrate_journals
-from .cleanup import cleanup_bibliographies
 from .link_persons_to_bibliographies import migrate_person_role
 from .insert_bibliographies import insert_bibliographies
 from .insert_bib_varia import insert_bib_varia
@@ -44,5 +43,4 @@ def migrate_bibliographies():
     run_step("migrate_journals", migrate_journals)
     run_step("migrate_person_role", migrate_person_role)
     run_step("migrate_managements", migrate_managements)
-    run_step("cleanup_bibliographies", cleanup_bibliographies)
 

@@ -66,12 +66,12 @@ import tempfile
 from pathlib import Path
 from .public_release import refuse_private_data
 
-def get_latest_sqlite_url(deposition_id: str, headers: dict) -> str | None:
+def get_latest_sqlite_url(deposition_id: str, headers: dict, filename: str) -> str | None:
     r = requests.get(f"{ZENODO_BASE}api/records/{deposition_id}/versions/latest", headers=headers)
     r.raise_for_status()
     files = r.json().get("files", [])
     for f in files:
-        if f.get("key", "").endswith(".sqlite"):
+        if f.get("key") == filename:
             return f["links"]["self"]
     return None
 
@@ -152,7 +152,7 @@ def find_changes(old_path: str, new_path: str) -> list:
 
 def has_changes(new_sqlite_path: str, deposition_id: str, headers: dict) -> bool:
     print("Checking for changes against latest published version...")
-    url = get_latest_sqlite_url(deposition_id, headers)
+    url = get_latest_sqlite_url(deposition_id, headers, os.path.basename(new_sqlite_path))
     if not url:
         print("  No previous SQLite found — treating as first upload.")
         return True

@@ -1,6 +1,7 @@
 import os
 from app.common import (
     execute_with_normalization,
+    execute_many_with_normalization,
     get_db_connection,
     get_postgres_connection,
     get_es_client,
@@ -97,7 +98,8 @@ def insert_bibliographies():
         extra_col = ", url" if is_blog else ""
         extra_placeholder = ", ?" if is_blog else ""
 
-        cursor.executemany(
+        execute_many_with_normalization(
+            cursor,
             f"""INSERT OR IGNORE INTO {bib_type_enum.value}
                 (id, title, title_sort_key, created, modified,
                  public_comment, private_comment{extra_col})

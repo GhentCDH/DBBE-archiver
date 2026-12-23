@@ -1,17 +1,17 @@
 from .common import MAIN_DB_PATH, get_db_connection, execute_with_normalization
 
-BIBLIO_type = {
+JOURNAL_TYPES = ("journal", "journal_issue")
+
+BIBLIO_type = (
     "article",
     "blog_post",
     "book",
     "book_chapter",
-    "journal",
-    "journal_issue",
     "online_source",
     "phd",
     "bib_varia",
-    "blog"
-}
+    "blog",
+)
 
 BIBLIO_ENTITY_type = {
     "manuscript": "manuscript",
@@ -192,6 +192,41 @@ def create_base_tables():
         definition TEXT NOT NULL UNIQUE
     )
     """)
+    execute_with_normalization(cursor, """
+        CREATE TABLE IF NOT EXISTS journal (
+            id INTEGER PRIMARY KEY,
+            title TEXT,
+            title_sort_key TEXT
+        )
+    """)
+
+    execute_with_normalization(cursor, """
+        CREATE TABLE IF NOT EXISTS journal_issue (
+            id INTEGER PRIMARY KEY,
+            journal_id INTEGER,
+            year TEXT,
+            number INTEGER,
+            volume INTEGER,
+            forthcoming BOOLEAN,
+            series TEXT,
+            FOREIGN KEY (journal_id) REFERENCES journal(id)
+        )
+    """)
+
+    execute_with_normalization(cursor, """
+        CREATE TABLE IF NOT EXISTS book_series (
+            id INTEGER PRIMARY KEY,
+            title TEXT
+        )
+    """)
+
+    execute_with_normalization(cursor, """
+        CREATE TABLE IF NOT EXISTS book_cluster (
+            id INTEGER PRIMARY KEY,
+            title TEXT
+        )
+    """)
+
     for bib_type in BIBLIO_type:
         execute_with_normalization(cursor, f"""
                CREATE TABLE IF NOT EXISTS {bib_type} (
@@ -205,6 +240,7 @@ def create_base_tables():
                )
            """)
 
+    for bib_type in BIBLIO_type + JOURNAL_TYPES:
         # Type-specific roles table
         execute_with_normalization(cursor, f"""
                CREATE TABLE IF NOT EXISTS {bib_type}_person_role (
@@ -228,44 +264,10 @@ def create_base_tables():
                )
            """)
 
-        execute_with_normalization(cursor, f"""
-              CREATE TABLE IF NOT EXISTS journal (
-                id INTEGER PRIMARY KEY,
-                title TEXT,
-                title_sort_key TEXT
-            );
-           """)
-
-        execute_with_normalization(cursor, f"""
-              CREATE TABLE IF NOT EXISTS book_series (
-                id INTEGER PRIMARY KEY,
-                title TEXT
-            );
-           """)
-
-        execute_with_normalization(cursor, f"""
-              CREATE TABLE IF NOT EXISTS book_cluster (
-                id INTEGER PRIMARY KEY,
-                title TEXT
-            );
-           """)
-        execute_with_normalization(cursor, f"""
-            CREATE TABLE IF NOT EXISTS journal_issue (
-                id INTEGER PRIMARY KEY,
-                journal_id INTEGER,
-                year TEXT,
-                number INTEGER,
-                volume INTEGER,
-                forthcoming BOOLEAN,
-                series TEXT,
-                FOREIGN KEY (journal_id) REFERENCES journal(id)
-            );
-           """)
-
-
         for entity, sqlite_table in BIBLIO_ENTITY_type.items():
             execute_with_normalization(cursor, f"""
                    CREATE TABLE IF NOT EXISTS {entity}_{bib_type} (
+                       id INTEGER PRIMARY KEY,
                        {entity}_id INTEGER NOT NULL,
                        {bib_type}_id INTEGER NOT NULL,
                        page_start INTEGER,
@@ -273,10 +275,13 @@ def create_base_tables():
                        url TEXT,
                        image TEXT,
                        private_comment TEXT,
-                       PRIMARY KEY ({entity}_id, {bib_type}_id),
                        FOREIGN KEY ({entity}_id) REFERENCES {sqlite_table}(id),
-                        FOREIGN KEY ({bib_type}_id) REFERENCES {bib_type}(id)
+                       FOREIGN KEY ({bib_type}_id) REFERENCES {bib_type}(id)
                    )
+               """)
+            execute_with_normalization(cursor, f"""
+                   CREATE INDEX IF NOT EXISTS idx_{entity}_{bib_type}
+                   ON {entity}_{bib_type} ({entity}_id, {bib_type}_id)
                """)
 
     conn.commit()

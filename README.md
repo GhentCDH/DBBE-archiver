@@ -46,7 +46,7 @@ With ``PUBLIC_RELEASE=true`` (the default), the file to publish is ``app/data/pu
 These need no network, Postgres or Elasticsearch:
 
 ```
-python -m unittest app.tests.test_has_changes app.tests.test_public_release -v
+python -m unittest app.tests.test_has_changes app.tests.test_public_release app.tests.test_export_tables -v
 ```
 
 ---
@@ -104,7 +104,7 @@ Related tables:
 - `occurrence_management`: Internal information. For example: To do's in the processing of this Occurrence
 - `occurrence_acknowledgement`: Plain text acknowledgement of people who helped in the publication of this Occurrence.
 - `occurrence_text_status`: An Occurrence text can have statuses like partially/completely (un)known
-- `occurrence_related_occurrence` and `occurrence_relation_definition`: An Occurrence can be related to other Occurrence if (a) some of their verses share Verse Groups or (b) they share a Type. The relationship type is defined in `occurrence_relation_definition`. This works in one direction: if occurrenceA --> related to --> occurrenceB is set, then occurrenceB --> related to --> occurrenceA is not set.
+- `occurrence_related_occurrence` and `occurrence_relation_definition`: An Occurrence can be related to other Occurrence if (a) some of their verses share Verse Groups or (b) they share a Type. The relationship type is defined in `occurrence_relation_definition`. A pair that is related in both ways has two rows, one per definition. This works in one direction: every pair is stored under the lowest id, so occurrenceB --> related to --> occurrenceA is not set. To find everything related to an Occurrence, look for its id in both columns.
 - `occurrence_keyword`: Keywords telling what the Occurrence is about
 
 #### **2. Verses**
@@ -127,7 +127,7 @@ Related tables:
 - `type_management`: Internal information. For example: To do's in the processing of this Type
 - `type_acknowledgement`: Plain text acknowledgement of people who helped in the publication of this Type.
 - `type_text_status`: Type text can be either completely known or partially unknown
-- `type_related_type`: Groups of similar Types. The relationship is defined in `type_relation_definition`. This works in one direction: if typeA --> related to --> typeB is set, then typeB --> related to --> typeA is not set.
+- `type_related_type`: Groups of similar Types. The relationship is defined in `type_relation_definition`. `Is part of` and `Consists of` read from left to right: `type_id` is part of `related_type_id`. The other relations hold in both directions and are stored once, under the lowest id, so look for a Type in both columns.
 - `type_tag`: Explains the function of the Type (ex: introducing a subject, making a comment on the content,...).
 - `type_occurrence`: Occurrences linked to this Type. Note that this is a many-to-many relationship: one occurrence can be linked to several types, one type can have several occurrence linked to it.
 - `type_editorial_status`: editorial states for types. Currently only critical text / not a critical text.
@@ -179,6 +179,8 @@ Each bibliographic entity has:
     - occurrence (ex: `occurrence_book`: contains books about a given Occurrences)
     - persons (ex: `person_article`: contains articles about - usually historical - persons)
     - type (ex: `type_article`: contains articles about given Types)
+
+These linking tables have one row per reference, with its own `id`. The same book can be linked to the same Manuscript more than once, for example with other pages. Use `COUNT(DISTINCT book_id)` to count books rather than references.
 
 Additional structures: `journal` and `journal_issue`: Articles may be linked to journals and journal issues.
 

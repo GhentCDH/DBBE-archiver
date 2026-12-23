@@ -1,6 +1,7 @@
 import os
 from app.common import (
     execute_with_normalization,
+    execute_many_with_normalization,
     get_db_connection,
     get_postgres_connection,
     get_es_client,
@@ -86,7 +87,8 @@ def insert_blog_posts():
         )
     execute_with_normalization(cursor, "BEGIN")
 
-    cursor.executemany(
+    execute_many_with_normalization(
+        cursor,
         """
         INSERT OR IGNORE INTO blog_post
         (id, title, title_sort_key,

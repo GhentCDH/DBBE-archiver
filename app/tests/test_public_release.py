@@ -122,12 +122,12 @@ class LinkingTest(unittest.TestCase):
         self.addCleanup(conn.close)
         conn.executescript("""
             CREATE TABLE occurrence (id INTEGER PRIMARY KEY);
-            CREATE TABLE occurrence_book (occurrence_id TEXT, book_id TEXT, page_start INTEGER, page_end INTEGER, url TEXT,
-                image TEXT, private_comment TEXT, PRIMARY KEY (occurrence_id, book_id));
+            CREATE TABLE occurrence_book (id INTEGER PRIMARY KEY, occurrence_id INTEGER, book_id INTEGER, page_start INTEGER,
+                page_end INTEGER, url TEXT, image TEXT, private_comment TEXT);
             INSERT INTO occurrence VALUES (1);
         """)
         pg_cursor = mock.Mock()
-        pg_cursor.fetchall.side_effect = [[(5, 1, "occurrence", "12", "13", None, None, SECRET)], [(5, "book")]]
+        pg_cursor.fetchall.side_effect = [[(70, 5, 1, "occurrence", "12", "13", None, None, SECRET)], [(5, "book")]]
         kept_open = mock.Mock(wraps=conn, close=lambda: None)
         with mock.patch.dict(os.environ, {"PUBLIC_RELEASE": public_release}), \
                 mock.patch.object(linking, "get_db_connection", return_value=(kept_open, conn.cursor())), \
