@@ -13,6 +13,7 @@ def get_postgres_connection():
         user='db_dbbe_dev',
         password='db_dbbe_dev',
         host='localhost',
-        port=15432
+        port=15432,
+        options='-c default_transaction_read_only=on'
     )
     return conn, conn.cursor()
